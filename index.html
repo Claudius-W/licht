@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#14110f">
+<title>Ich drücke dich</title>
+<style>
+  :root { --farbe: 255, 160, 60; }
+  * { box-sizing: border-box; }
+  html { height: 100%; }
+  body {
+    min-height: 100%; margin: 0;
+    background: #14110f; color: #f3ece4;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 24px; text-align: center;
+  }
+  .gruss { font-size: 1.05rem; opacity: .7; margin: 0 0 28px; min-height: 1.4em; }
+  .knopf {
+    width: min(72vw, 300px); aspect-ratio: 1; border-radius: 50%; border: 0; cursor: pointer;
+    background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.4), rgba(255,255,255,0) 55%), rgb(var(--farbe));
+    box-shadow: 0 0 60px rgba(var(--farbe), .45), inset 0 -10px 30px rgba(0,0,0,.25);
+    color: #14110f; font-family: inherit; font-weight: 600; font-size: 1.35rem; line-height: 1.25; padding: 28px;
+    transition: transform .15s ease, box-shadow .4s ease, opacity .3s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .knopf:active { transform: scale(.96); }
+  .knopf[disabled] { opacity: .55; cursor: default; }
+  .knopf.leuchtet { box-shadow: 0 0 120px rgba(var(--farbe), .9), inset 0 -10px 30px rgba(0,0,0,.2); }
+  .status { margin: 30px 0 0; min-height: 3em; font-size: 1rem; opacity: .85; max-width: 22em; }
+  .zurueck {
+    margin: 18px 0 0; padding: 12px 18px; border-radius: 14px; max-width: 22em;
+    background: rgba(var(--farbe), .14); border: 1px solid rgba(var(--farbe), .45); font-size: 1rem;
+  }
+  .zurueck small { display: block; opacity: .7; margin-top: 2px; }
+  .bau { width: 100%; max-width: 26em; text-align: left; }
+  .bau h1 { font-size: 1.3rem; margin: 0 0 6px; }
+  .bau p { opacity: .7; margin: 0 0 18px; font-size: .95rem; }
+  .bau label { display: block; font-size: .9rem; margin: 14px 0 6px; opacity: .85; }
+  .bau input[type=text], .bau textarea {
+    width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #3a332d;
+    background: #1e1a17; color: inherit; font: inherit;
+  }
+  .bau textarea { height: 7.5em; resize: vertical; font-size: .85rem; word-break: break-all; }
+  .farben { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .farben button { width: 40px; height: 40px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; }
+  .farben button.aktiv { border-color: #f3ece4; }
+  .farben input { width: 44px; height: 44px; padding: 0; border: 0; background: none; }
+  .farben .gruppe { flex-basis: 100%; font-size: .8rem; opacity: .6; margin-top: 6px; }
+  .farben .gruppe:first-child { margin-top: 0; }
+  .bau p.farbname { margin: 8px 0 0; opacity: .85; }
+  .bau .kopieren {
+    margin-top: 12px; width: 100%; padding: 14px; border-radius: 10px; border: 0;
+    background: rgb(var(--farbe)); color: #14110f; font-family: inherit; font-weight: 600; font-size: 1rem; cursor: pointer;
+  }
+  [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<!-- Ansicht fuer die Absender: ein Knopf -->
+<main id="app" hidden>
+  <p class="gruss" id="gruss"></p>
+  <button class="knopf" id="knopf" type="button"></button>
+  <p class="status" id="status" aria-live="polite"></p>
+  <p class="zurueck" id="zurueck" aria-live="polite" hidden></p>
+</main>
+
+<!-- Ansicht ohne vollstaendigen Link: Baukasten fuer persoenliche Links -->
+<main class="bau" id="bau" hidden>
+  <h1>Persönlichen Link bauen</h1>
+  <p>Für jede Person einmal ausfüllen und den Link verschicken. Das geheime Wort muss dasselbe sein wie im Skript der Lampe. Mehrere Personen können dieselbe Farbe bekommen; ein Gruß der beiden geht dann an alle mit dieser Farbe.</p>
+  <label for="bTopic">Geheimes Wort (ntfy-Topic)</label>
+  <input type="text" id="bTopic" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <label for="bName">Name der Person (freiwillig)</label>
+  <input type="text" id="bName" autocomplete="off">
+  <label>Farbe</label>
+  <div class="farben" id="bFarben"></div>
+  <p class="farbname" id="bFarbname" aria-live="polite"></p>
+  <label for="bText">Text auf dem Knopf</label>
+  <input type="text" id="bText" value="Ich drücke dich">
+  <label for="bLink">Link</label>
+  <textarea id="bLink" readonly></textarea>
+  <button class="kopieren" id="bKopieren" type="button">Link kopieren</button>
+
+</main>
+
+<script>
+// ---------- Einstellungen ----------
+const NTFY = "https://ntfy.sh/";      // Vermittlungsdienst
+const RUECKKANAL = "-zurueck";        // zweiter Kanal: Quittung und Gruss der Lampe
+const SPERRE_S = 30;                  // so lange ist der Knopf nach dem Senden gesperrt
+const WARTE_QUITTUNG_S = 90;          // so lange wird auf die Quittung der Lampe gewartet
+const STANDARDTEXT = "Ich drücke dich";
+
+// ---------- Angaben aus dem Link lesen ----------
+// t = geheimes Wort, f = Farbe "r,g,b" oder Weisslicht "w2700", n = Name, x = Knopftext
+// Die Angaben stehen hinter dem # im Link. Dieser Teil bleibt im Browser und wird nie an den
+// Webserver geschickt, das geheime Wort taucht dort also in keinem Protokoll auf.
+// Aeltere Links mit ? werden weiter verstanden.
+const p = new URLSearchParams(location.hash.length > 1 ? location.hash.slice(1) : location.search);
+window.addEventListener("hashchange", () => location.reload());
+const topic = (p.get("t") || "").trim();
+const farbe = pruefeFarbe(p.get("f"));
+const name = (p.get("n") || "").trim();
+const text = (p.get("x") || "").trim() || STANDARDTEXT;
+
+// Erlaubt sind "r,g,b" (Farbe) und "w2700" (Weisslicht, 2700 bis 6500 Kelvin)
+function pruefeFarbe(s) {
+  if (!s) return null;
+  s = s.trim();
+  const w = /^w(\d{4})$/.exec(s);
+  if (w) { const k = parseInt(w[1], 10); return k >= 2700 && k <= 6500 ? "w" + k : null; }
+  const z = s.split(",").map(v => parseInt(v, 10));
+  if (z.length !== 3 || z.some(v => isNaN(v) || v < 0 || v > 255)) return null;
+  return z.join(",");
+}
+
+// Farbe fuer die Anzeige auf dem Bildschirm als "r,g,b"; Weisslicht wird angenaehert
+function anzeige(f) {
+  if (f.charAt(0) !== "w") return f;
+  const k = parseInt(f.slice(1), 10);
+  const a = [2700, 255, 169, 87], b = [4000, 255, 209, 163], c = [6500, 255, 250, 250];
+  const von = k <= 4000 ? a : b, bis = k <= 4000 ? b : c;
+  const t = (k - von[0]) / (bis[0] - von[0]);
+  return [1, 2, 3].map(i => Math.round(von[i] + t * (bis[i] - von[i]))).join(",");
+}
+
+// ---------- Rueckkanal lesen ----------
+// Die Lampe schreibt dort zwei Arten von Zeilen:
+//   an:255,0,0                 -> Quittung: die Lampe leuchtet jetzt in dieser Farbe
+//   gruss:255,0,0;40,120,255   -> Gruss per Knopf an diese Farben
+function leseRueckkanal(ndjson) {
+  const quittungen = [], gruesse = [];
+  ndjson.split("\n").forEach(zeile => {
+    if (zeile.length < 2) return;
+    let m;
+    try { m = JSON.parse(zeile); } catch (e) { return; }
+    if (m.event !== "message" || typeof m.message !== "string") return;
+    if (m.message.indexOf("an:") === 0) {
+      quittungen.push({ farbe: pruefeFarbe(m.message.slice(3)), zeit: m.time });
+    } else if (m.message.indexOf("gruss:") === 0) {
+      const farben = m.message.slice(6).split(";").map(pruefeFarbe).filter(Boolean);
+      gruesse.push({ farben: farben, zeit: m.time });
+    }
+  });
+  return { quittungen, gruesse };
+}
+
+async function holeRueckkanal(seit) {
+  const url = NTFY + encodeURIComponent(topic + RUECKKANAL) + "/json?poll=1&since=" + seit;
+  const antwort = await fetch(url);
+  if (!antwort.ok) throw new Error("Status " + antwort.status);
+  return leseRueckkanal(await antwort.text());
+}
+
+// Licht senden. Zuerst der uebliche Weg. Laesst der Browser oder ntfy ihn von dieser Seite aus
+// nicht zu, folgt der einfache Weg ueber eine Adresse, wie man sie auch von Hand aufrufen kann.
+// Beim zweiten Weg gibt es keine lesbare Antwort; ob es geklappt hat, zeigt die Quittung der Lampe.
+async function sendeLicht() {
+  const ziel = NTFY + encodeURIComponent(topic);
+  try {
+    const antwort = await fetch(ziel, { method: "POST", body: farbe });
+    if (antwort.ok) return;
+  } catch (e) { /* zweiter Weg */ }
+  await fetch(ziel + "/publish?message=" + encodeURIComponent(farbe),
+    { mode: "no-cors", referrerPolicy: "no-referrer", cache: "no-store" });
+}
+
+function zeitText(unix) {
+  const d = new Date(unix * 1000), heute = new Date();
+  const uhr = d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === heute.toDateString()) return "heute, " + uhr;
+  return d.toLocaleDateString("de-DE", { weekday: "long" }) + ", " + uhr;
+}
+
+if (topic && farbe) starteApp(); else starteBaukasten();
+
+// ---------- Absender-Ansicht ----------
+function starteApp() {
+  document.documentElement.style.setProperty("--farbe", anzeige(farbe));
+  document.title = text;
+  const knopf = document.getElementById("knopf");
+  const status = document.getElementById("status");
+  const zurueck = document.getElementById("zurueck");
+  document.getElementById("gruss").textContent = name ? "Hallo " + name : "";
+  knopf.textContent = text;
+  document.getElementById("app").hidden = false;
+
+  // Gruss der beiden anzeigen, falls einer fuer diese Farbe da ist. Es wird nie angezeigt, dass keiner kam.
+  async function pruefeGruss() {
+    try {
+      const r = await holeRueckkanal("12h");
+      const meine = r.gruesse.filter(g => g.farben.indexOf(farbe) !== -1);
+      if (!meine.length) return;
+      const letzter = meine[meine.length - 1];
+      zurueck.textContent = "Die beiden grüßen zurück";
+      const klein = document.createElement("small");
+      klein.textContent = zeitText(letzter.zeit);
+      zurueck.appendChild(klein);
+      zurueck.hidden = false;
+    } catch (e) { /* still bleiben: kein Gruss ist kein Fehler */ }
+  }
+  pruefeGruss();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) pruefeGruss(); });
+
+  // Nach dem Senden auf die Quittung der Lampe warten
+  function warteAufQuittung(gesendetUm) {
+    const ende = Date.now() + WARTE_QUITTUNG_S * 1000;
+    const takt = setInterval(async () => {
+      try {
+        const r = await holeRueckkanal("3m");
+        const da = r.quittungen.some(q => q.farbe === farbe && q.zeit >= gesendetUm - 5);
+        if (da) {
+          clearInterval(takt);
+          knopf.classList.add("leuchtet");
+          status.textContent = "Die Lampe leuchtet jetzt in deiner Farbe.";
+          return;
+        }
+      } catch (e) { /* naechster Versuch */ }
+      if (Date.now() > ende) {
+        clearInterval(takt);
+        status.textContent = "Gesendet. Die Lampe hat sich noch nicht gemeldet, das kann an ihrem WLAN liegen.";
+      }
+    }, 5000);
+  }
+
+  knopf.addEventListener("click", async () => {
+    knopf.disabled = true;
+    knopf.classList.remove("leuchtet");
+    status.textContent = "Wird gesendet …";
+    const gesendetUm = Math.floor(Date.now() / 1000);
+    try {
+      await sendeLicht();
+      status.textContent = "Gesendet. Die Lampe holt es sich gleich ab …";
+      warteAufQuittung(gesendetUm);
+    } catch (e) {
+      status.textContent = "Das hat gerade nicht geklappt. Bitte später noch einmal versuchen.";
+    }
+    setTimeout(() => { knopf.disabled = false; }, SPERRE_S * 1000);
+  });
+}
+
+// ---------- Baukasten ----------
+function starteBaukasten() {
+  // Palette: g = Gruppe, n = Name, f = Farbe wie sie an die Lampe geht
+  const vorgaben = [
+    { g: "Weißlicht", n: "Warmweiß", f: "w2700" },
+    { g: "Weißlicht", n: "Kaltweiß", f: "w6500" },
+    { g: "Warm", n: "Gelb", f: "255,200,0" },
+    { g: "Warm", n: "Orange", f: "255,90,0" },
+    { g: "Warm", n: "Rot", f: "255,0,0" },
+    { g: "Warm", n: "Pink", f: "255,0,110" },
+    { g: "Kühl", n: "Grün", f: "0,255,40" },
+    { g: "Kühl", n: "Türkis", f: "0,230,200" },
+    { g: "Kühl", n: "Blau", f: "0,70,255" },
+    { g: "Kühl", n: "Violett", f: "150,0,255" }
+  ];
+  let gewaehlt = vorgaben[0].f;
+  const feld = document.getElementById("bFarben");
+  const farbname = document.getElementById("bFarbname");
+  const ausgabe = document.getElementById("bLink");
+  const eingaben = ["bTopic", "bName", "bText"].map(id => document.getElementById(id));
+
+  let gruppe = null;
+  vorgaben.forEach(v => {
+    if (v.g !== gruppe) {
+      gruppe = v.g;
+      const titel = document.createElement("span");
+      titel.className = "gruppe"; titel.textContent = v.g;
+      feld.appendChild(titel);
+    }
+    const b = document.createElement("button");
+    b.type = "button"; b.style.background = "rgb(" + anzeige(v.f) + ")"; b.dataset.f = v.f;
+    b.title = v.n; b.setAttribute("aria-label", v.n);
+    b.addEventListener("click", () => { gewaehlt = v.f; zeichne(); });
+    feld.appendChild(b);
+  });
+  const eigen = document.createElement("span");
+  eigen.className = "gruppe"; eigen.textContent = "Eigene Farbe";
+  feld.appendChild(eigen);
+  const frei = document.createElement("input");
+  frei.type = "color"; frei.value = "#ffbe00"; frei.setAttribute("aria-label", "Eigene Farbe");
+  frei.addEventListener("input", () => {
+    const h = frei.value;
+    gewaehlt = [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16)).join(",");
+    zeichne();
+  });
+  feld.appendChild(frei);
+  eingaben.forEach(e => e.addEventListener("input", zeichne));
+
+  function zeichne() {
+    document.documentElement.style.setProperty("--farbe", anzeige(gewaehlt));
+    feld.querySelectorAll("button").forEach(b => b.classList.toggle("aktiv", b.dataset.f === gewaehlt));
+    const treffer = vorgaben.filter(v => v.f === gewaehlt)[0];
+    farbname.textContent = "Gewählt: " + (treffer ? treffer.n : "eigene Farbe");
+    const [t, n, x] = eingaben.map(e => e.value.trim());
+    if (!t) { ausgabe.value = "Bitte zuerst das geheime Wort eintragen."; return; }
+    const q = new URLSearchParams({ t: t, f: gewaehlt });
+    if (n) q.set("n", n);
+    if (x && x !== STANDARDTEXT) q.set("x", x);
+    ausgabe.value = location.origin + location.pathname + "#" + q.toString();
+  }
+
+  document.getElementById("bKopieren").addEventListener("click", async (ev) => {
+    try { await navigator.clipboard.writeText(ausgabe.value); ev.target.textContent = "Kopiert"; }
+    catch (e) { ausgabe.select(); ev.target.textContent = "Bitte von Hand kopieren"; }
+    setTimeout(() => { ev.target.textContent = "Link kopieren"; }, 2500);
+  });
+
+  // Steht das geheime Wort schon im Link (#t=...), wird es vorausgefuellt
+  if (topic) eingaben[0].value = topic;
+
+  document.getElementById("bau").hidden = false;
+  zeichne();
+}
+</script>
+</body>
+</html>
