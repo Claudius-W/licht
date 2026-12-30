@@ -1,2 +1,2 @@
 # licht
-ligth switching
+light switching
